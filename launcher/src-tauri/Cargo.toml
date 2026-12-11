@@ -1,6 +1,6 @@
 [package]
 name = "larp-launcher"
-version = "0.5.5"
+version = "0.5.6"
 edition = "2024"
 
 [workspace]
@@ -20,4 +20,6 @@ tempfile = "3"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+windows-core = "0.62"
