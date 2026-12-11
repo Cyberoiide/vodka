@@ -14,6 +14,8 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, ensure};
 use config::{Config, LaunchOptions, validate_path};
@@ -323,8 +325,37 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
 #[used]
 static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 
+#[cfg(windows)]
+fn set_webview_memory_target(window: &tauri::WebviewWindow, minimized: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    use windows_core::Interface;
+
+    let target = if minimized {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: Tauri invokes this on the WebView2 controller's UI thread.
+        // Older runtimes can lack ICoreWebView2_19.
+        unsafe {
+            if let Ok(core) = webview.controller().CoreWebView2()
+                && let Ok(core) = core.cast::<ICoreWebView2_19>()
+            {
+                let _ = core.SetMemoryUsageTargetLevel(target);
+            }
+        }
+    });
+}
+
 fn main() {
     std::hint::black_box(BUILD_ID);
+    #[cfg(windows)]
+    let webview_minimized = AtomicBool::new(false);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -355,9 +386,20 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 let _ = window.state::<Launcher>().runner.stop();
+            }
+            #[cfg(windows)]
+            // Ask the minimized launcher to yield memory while preserving process
+            // status and log listeners. Restore the normal target when it returns.
+            if window.label() == "main"
+                && matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true))
+                && let Ok(minimized) = window.is_minimized()
+                && let Some(webview) = window.app_handle().get_webview_window("main")
+                && webview_minimized.swap(minimized, Ordering::Relaxed) != minimized
+            {
+                set_webview_memory_target(&webview, minimized);
             }
         })
         .invoke_handler(tauri::generate_handler![
