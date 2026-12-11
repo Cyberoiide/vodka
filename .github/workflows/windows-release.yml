@@ -1,0 +1,46 @@
+name: Windows release build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global pnpm@10.34.0
+      - name: Build Windows package
+        shell: pwsh
+        run: |
+          $dxcZip = Join-Path $env:RUNNER_TEMP 'dxc.zip'
+          $dxcDir = Join-Path $env:RUNNER_TEMP 'dxc'
+          Invoke-WebRequest 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip' -OutFile $dxcZip
+          $expected = 'ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1'
+          if ((Get-FileHash -LiteralPath $dxcZip -Algorithm SHA256).Hash -ne $expected) {
+            throw 'DXC checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $dxcZip -DestinationPath $dxcDir
+          $env:DXC = Join-Path $dxcDir 'bin\x64\dxc.exe'
+          .\scripts\build-release.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: vodka-win64-${{ github.sha }}
+          path: |
+            dist/vodka-win64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
