@@ -36,7 +36,7 @@ jobs:
           }
           Expand-Archive -LiteralPath $dxcZip -DestinationPath $dxcDir
           $env:DXC = Join-Path $dxcDir 'bin\x64\dxc.exe'
-          .\scripts\build-release.ps1
+          .\scripts\build-release.ps1 -SkipInstaller
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: vodka-win64-${{ github.sha }}
